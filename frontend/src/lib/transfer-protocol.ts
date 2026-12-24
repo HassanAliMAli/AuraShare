@@ -11,7 +11,7 @@ export const LEGACY_CHUNK_BYTES = 16 * 1024;
 export const MAX_CHUNK_BYTES = 64 * 1024;
 export const VERSION = 2;
 export type Control =
-  | { v: 2; kind: 'hello'; maxChunk?: number; resume?: boolean; direct?: boolean; receiveDirect?: boolean }
+  | { v: 2; kind: 'hello'; maxChunk?: number; resume?: boolean; direct?: boolean; receiveDirect?: boolean; progress?: boolean }
   | { v: 2; kind: 'descriptors'; files: FileDescriptor[] }
   | { v: 2; kind: 'request'; id: string; index: number; offset?: number; crc?: number }
   | { v: 2; kind: 'direct-request'; id: string; index: number; offset: number; digest?: string; fingerprint?: string }
@@ -19,6 +19,7 @@ export type Control =
   | { v: 2; kind: 'start'; id: string; index: number; media: 'file' | 'text'; size: number; fingerprint?: string }
   | { v: 2; kind: 'complete'; id: string; crc: number; chunks: number }
   | { v: 2; kind: 'ack'; id: string }
+  | { v: 2; kind: 'progress'; id: string }
   | { v: 2; kind: 'failed' | 'cancel'; id: string; reason: string };
 export function newTransferId(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -34,8 +35,8 @@ export function parseControl(value: unknown): Control | null {
     const maxChunk = raw.maxChunk;
     return typeof maxChunk === 'number' && Number.isInteger(maxChunk) &&
       maxChunk >= LEGACY_CHUNK_BYTES && maxChunk <= MAX_CHUNK_BYTES
-      ? { v: 2, kind: 'hello', maxChunk, resume: raw.resume === true, direct: raw.direct === true, receiveDirect: raw.receiveDirect === true }
-      : { v: 2, kind: 'hello', resume: raw.resume === true, direct: raw.direct === true, receiveDirect: raw.receiveDirect === true };
+      ? { v: 2, kind: 'hello', maxChunk, resume: raw.resume === true, direct: raw.direct === true, receiveDirect: raw.receiveDirect === true, progress: raw.progress === true }
+      : { v: 2, kind: 'hello', resume: raw.resume === true, direct: raw.direct === true, receiveDirect: raw.receiveDirect === true, progress: raw.progress === true };
   }
   if (raw.kind === 'descriptors') {
     const files = parseFileDescriptors(raw.files, MAX_DIRECT_FILE_SIZE);
@@ -74,6 +75,7 @@ export function parseControl(value: unknown): Control | null {
       Number.isSafeInteger(raw.chunks) && Number(raw.chunks) >= 0 && Number(raw.chunks) <= 0xffffffff
       ? { v: 2, kind: 'complete', id, crc: Number(raw.crc), chunks: Number(raw.chunks) } : null;
     case 'ack': return { v: 2, kind: 'ack', id };
+    case 'progress': return { v: 2, kind: 'progress', id };
     case 'failed': case 'cancel': return typeof raw.reason === 'string' && raw.reason.length <= 200
       ? { v: 2, kind: raw.kind, id, reason: raw.reason } : null;
     default: return null;

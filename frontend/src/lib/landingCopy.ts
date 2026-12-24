@@ -36,7 +36,7 @@ export const HOW_IT_WORKS = {
   eyebrow: 'How it works',
   title: 'One code. Two devices.',
   subtitle:
-    'File contents are never stored. The server introduces your two devices and then leaves the data path alone — unless a direct connection fails, when TURN relays the encrypted packets.',
+    'File contents are never stored by the server. The server introduces your two devices and then leaves the data path alone — unless a direct connection fails, when TURN relays the encrypted packets.',
   steps: [
     {
       id: '01',
@@ -116,19 +116,19 @@ export const COMPARISON = {
 
 export const PRIVACY = {
   eyebrow: 'Privacy',
-  title: 'Your files are never stored.',
+  title: 'Your files are never stored by the server.',
   subtitle:
-    'AuraShare keeps no copy of what you send. The signaling server sees the room code, SDP/ICE handshake and connection metadata; when a direct path fails, TURN relays the encrypted packets without being able to read them.',
+    'AuraShare keeps no server copy of what you send. The signaling server sees the room code, SDP/ICE handshake and connection metadata; when a direct path fails, TURN relays the encrypted packets without being able to read them.',
   points: [
     'No account',
     'No ads',
-    'No file storage',
+    'No server file storage',
     'End-to-end encrypted',
   ],
   relayLabel: 'Handshake + room code',
   directLabel: 'File data, direct or via TURN',
   caption:
-    'Signaling sees the room code, SDP/ICE handshake and connection metadata. File contents stay end-to-end encrypted; TURN may relay the encrypted packets when a direct path fails.',
+    'Signaling sees the room code, SDP/ICE handshake and connection metadata. File contents stay end-to-end encrypted; TURN may relay the encrypted packets when a direct path fails. With direct save, a partial checkpoint stays only in the receiver’s browser (up to 24 hours) and can be removed with Discard partial.',
 } as const;
 
 export const FAQS = [
@@ -140,7 +140,7 @@ export const FAQS = [
   {
     id: 'different',
     q: 'How is this different from WeTransfer or Google Drive?',
-    a: 'Those route your files through a server. AuraShare connects your two devices directly when the network allows it; if a direct path fails, TURN relays the encrypted packets. File contents are never stored, and there is nothing to clean up afterward.',
+    a: 'Those route your files through a server. AuraShare connects your two devices directly when the network allows it; if a direct path fails, TURN relays the encrypted packets. The server never stores file contents, and there is nothing to clean up on the server afterward.',
   },
   {
     id: 'install',
@@ -173,5 +173,5 @@ export const FINAL_CTA = {
 export const FOOTER = {
   tagline: 'Peer-to-peer file transfer between your own devices.',
   backToTop: 'Back to top',
-  trust: ['NO ACCOUNT', 'NO FILE STORAGE', 'END-TO-END ENCRYPTED'],
+  trust: ['NO ACCOUNT', 'NO SERVER FILE STORAGE', 'END-TO-END ENCRYPTED'],
 } as const;

@@ -28,9 +28,14 @@ type Attempt = {
   direct: boolean; destination?: DirectSave; writing?: boolean;
   credit?: () => void;
   lastProgress: number; abort: AbortController; timer: ReturnType<typeof setTimeout> | null;
+  timerMs: number; lastPing: number;
 };
 const INACTIVITY_MS = 120_000;
 const RESPONSE_MS = 30_000;
+/** Minimum interval between negotiated progress frames during a long local phase. */
+const PROGRESS_MS = 30_000;
+/** Direct completion ACK deadline; the receiver may still be flushing a large file to disk. */
+const DIRECT_FINISH_MS = 10 * 60_000;
 const HIGH_WATER = 256 * 1024;
 const LOW_WATER = 64 * 1024;
 
@@ -50,6 +55,7 @@ export class TransferSession {
   /** Largest payload the peer said it accepts; legacy peers keep 16 KiB. */
   private peerChunk = LEGACY_CHUNK_BYTES;
   private peerResume = false;
+  private peerProgress = false;
   private peerDirect = false;
   private peerReceiveDirect = false;
   private readonly receiveDirect = supportsDirectSave();
@@ -67,7 +73,7 @@ export class TransferSession {
     if (this.started || this.disposed) return;
     this.started = true;
     this.handshakeTimer = setTimeout(() => this.fatal('Update or reload AuraShare on both devices'), 10_000);
-    try { this.control({ v: 2, kind: 'hello', maxChunk: MAX_CHUNK_BYTES, resume: true, direct: true, receiveDirect: this.receiveDirect }); } catch { this.fatal('Could not start the transfer protocol'); }
+    try { this.control({ v: 2, kind: 'hello', maxChunk: MAX_CHUNK_BYTES, resume: true, direct: true, receiveDirect: this.receiveDirect, progress: true }); } catch { this.fatal('Could not start the transfer protocol'); }
   }
   private maxFrame(): number {
     const max = this.options.maxMessageSize?.() ?? 65536;
@@ -81,11 +87,27 @@ export class TransferSession {
   }
   private attempt(id: string, index: number, media: 'file' | 'text', size: number): Attempt {
     return { id, index, media, size, stage: 'requested', bytes: 0, sequence: 0,
-      crc: new Crc32(), direct: false, buffer: null, lastProgress: 0, abort: new AbortController(), timer: null };
+      crc: new Crc32(), direct: false, buffer: null, lastProgress: 0, abort: new AbortController(), timer: null,
+      timerMs: 0, lastPing: Date.now() };
   }
   private watch(attempt: Attempt, ms = INACTIVITY_MS): void {
     if (attempt.timer !== null) clearTimeout(attempt.timer);
+    attempt.timerMs = ms;
     attempt.timer = setTimeout(() => this.fail(attempt, 'Transfer timed out. Retry the file.'), ms);
+  }
+  /**
+   * Report forward progress during a long local phase (hashing, disk write,
+   * destination commit). The local deadline is refreshed, and a peer that
+   * negotiated progress is told at a bounded rate so its own deadline resets.
+   */
+  private ping(attempt: Attempt): void {
+    if (this.disposed || attempt.abort.signal.aborted) return;
+    if (attempt.timer !== null) this.watch(attempt, attempt.timerMs);
+    if (!this.peerProgress) return;
+    const now = Date.now();
+    if (now - attempt.lastPing < PROGRESS_MS) return;
+    attempt.lastPing = now;
+    try { this.control({ v: 2, kind: 'progress', id: attempt.id }); } catch { /* transport owns its error */ }
   }
   private release(attempt: Attempt): void {
     if (attempt.timer !== null) clearTimeout(attempt.timer);
@@ -134,6 +156,7 @@ export class TransferSession {
       if (message.kind === 'hello') {
         if (this.ready) return;
         if (message.maxChunk !== undefined) this.peerChunk = message.maxChunk;
+        this.peerProgress = message.progress === true;
         this.peerDirect = message.direct === true;
         this.peerReceiveDirect = this.peerDirect && message.receiveDirect === true;
         this.events.onDirectAvailability?.(this.receiveDirect && this.peerDirect);
@@ -212,7 +235,9 @@ export class TransferSession {
         }
         if (attempt.destination) {
           attempt.stage = 'awaiting-ack';
-          if (attempt.timer !== null) clearTimeout(attempt.timer);
+          // No local deadline while the destination commits; the sender waits
+          // DIRECT_FINISH_MS and this side's timer must not re-arm from pings.
+          if (attempt.timer !== null) { clearTimeout(attempt.timer); attempt.timer = null; }
           void this.finishDirect(attempt, attempt.destination);
           return;
         }
@@ -244,6 +269,20 @@ export class TransferSession {
         this.release(attempt); this.events.onProgress(100);
         if (attempt.media === 'file') this.events.onFileAcknowledged?.(attempt.index);
         else this.events.onTextAcknowledged?.();
+        return;
+      }
+      case 'progress': {
+        // Negotiated keep-alive for long phases without data frames. Only the
+        // 120-second preparation/inactivity deadline is refreshed; the short
+        // memory response deadline and the fixed direct completion deadline
+        // are not, and a peer that did not advertise progress never reaches
+        // this branch.
+        if (!this.peerProgress) return;
+        const attempt = this.incoming?.id === message.id ? this.incoming
+          : this.outgoing?.id === message.id ? this.outgoing : null;
+        if (attempt && attempt.timer !== null && attempt.timerMs === INACTIVITY_MS) {
+          this.watch(attempt, INACTIVITY_MS);
+        }
         return;
       }
       case 'failed': case 'cancel': {
@@ -291,13 +330,14 @@ export class TransferSession {
   }
   private async writeDirect(attempt: Attempt, destination: DirectSave, payload: ArrayBuffer): Promise<void> {
     try {
-      await destination.write(payload);
+      await destination.write(payload, () => this.ping(attempt));
       if (this.incoming !== attempt) return;
       attempt.bytes += payload.byteLength;
       attempt.sequence++;
       attempt.writing = false;
       this.control({ v: 2, kind: 'credit', id: attempt.id, sequence: attempt.sequence });
       this.watch(attempt);
+      this.ping(attempt);
       this.progress(attempt);
     } catch (error) {
       this.fail(attempt, saveError(error));
@@ -305,6 +345,8 @@ export class TransferSession {
   }
 
   private async finishDirect(attempt: Attempt, destination: DirectSave): Promise<void> {
+    // The destination commit runs with no timer here; the sender waits its
+    // bounded DIRECT_FINISH_MS deadline and this side sends `ack` or `failed`.
     try {
       const warning = await destination.finish();
       if (this.incoming !== attempt) return;
@@ -359,7 +401,8 @@ export class TransferSession {
       this.partial.buffer = null;
     }
     this.discardPartial();
-    this.incoming = attempt; this.watch(attempt, destination ? INACTIVITY_MS : RESPONSE_MS);
+    this.incoming = attempt;
+    this.watch(attempt, destination ? INACTIVITY_MS : RESPONSE_MS);
     try { this.control(destination
       ? { v: 2, kind: 'direct-request', id: attempt.id, index, offset: destination.offset,
           ...(destination.offset ? { digest: destination.digest, fingerprint: destination.fingerprint } : {}) }
@@ -393,7 +436,8 @@ export class TransferSession {
       if (attempt.direct || attempt.bytes > 0) {
         try {
           if (attempt.direct) {
-            const result = await fingerprintFile(blob, attempt.bytes, digest, expectedFingerprint, attempt.abort.signal);
+            const result = await fingerprintFile(blob, attempt.bytes, digest, expectedFingerprint,
+              attempt.abort.signal, () => this.ping(attempt));
             fingerprint = result.fingerprint;
             attempt.crc = result.crc;
           }
@@ -402,6 +446,7 @@ export class TransferSession {
             for (let offset = 0; offset < attempt.bytes; offset += MAX_CHUNK_BYTES) {
               attempt.abort.signal.throwIfAborted();
               crc.update(new Uint8Array(await blob.slice(offset, Math.min(offset + MAX_CHUNK_BYTES, attempt.bytes)).arrayBuffer()));
+              this.ping(attempt);
             }
             if (crc.value !== attempt.crc.value) throw new Error('The file prefix changed. Restart this file.');
           }
@@ -429,7 +474,7 @@ export class TransferSession {
         if (attempt.direct) await this.waitForCredit(attempt);
         this.progress(attempt);
       }
-      attempt.stage = 'awaiting-ack'; this.watch(attempt, attempt.direct ? INACTIVITY_MS : RESPONSE_MS);
+      attempt.stage = 'awaiting-ack'; this.watch(attempt, attempt.direct ? DIRECT_FINISH_MS : RESPONSE_MS);
       this.control({ v: 2, kind: 'complete', id: attempt.id, crc: attempt.crc.value, chunks: attempt.sequence });
     } catch {
       if (!this.disposed && this.outgoing === attempt) this.fail(attempt, 'File or text could not be sent. Retry the transfer.');

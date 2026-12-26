@@ -250,8 +250,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (current() && role === 'receiver') dispatch({ type: 'DIRECT_AVAILABLE', available });
       },
       onDirectSettled: (message) => {
-        if (message) dispatch({ type: 'DIRECT_ERROR', message });
         void refreshCheckpoint();
+        if (!current()) return;
+        if (message) dispatch({ type: 'DIRECT_ERROR', message });
       },
       onDirectSaved: (index, warning) => {
         void refreshCheckpoint();

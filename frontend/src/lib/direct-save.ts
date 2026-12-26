@@ -58,6 +58,7 @@ export const isDigest = (value: unknown): value is string =>
 
 export async function fingerprintFile(
   file: Blob, offset: number, prefix: string | undefined, expected: string | undefined, signal: AbortSignal,
+  onBlock?: () => void,
 ): Promise<{ fingerprint: string; crc: Crc32 }> {
   const crc = new Crc32();
   let fingerprint = EMPTY_DIGEST;
@@ -66,6 +67,7 @@ export async function fingerprintFile(
     const block = new Uint8Array(await file.slice(start, start + BLOCK_BYTES).arrayBuffer());
     fingerprint = await hashBlock(fingerprint, block);
     if (start < offset) crc.update(block);
+    onBlock?.();
     if (start + BLOCK_BYTES === offset && fingerprint !== prefix) {
       throw new Error('The selected file does not match the saved prefix. Choose Start over or reselect the original file.');
     }
@@ -215,17 +217,18 @@ export class DirectSave {
     if (digest !== this.digest || this.crc.value !== this.record.crc) throw new Error('The saved partial is damaged. Choose Start over.');
   }
 
-  write(payload: ArrayBuffer): Promise<void> {
-    this.pending = this.writeChunk(payload);
+  write(payload: ArrayBuffer, onProgress?: () => void): Promise<void> {
+    this.pending = this.writeChunk(payload, onProgress);
     return this.pending;
   }
 
-  private async writeChunk(payload: ArrayBuffer): Promise<void> {
+  private async writeChunk(payload: ArrayBuffer, onProgress?: () => void): Promise<void> {
     await this.output.write(payload);
     const bytes = new Uint8Array(payload);
     const head = Math.min(bytes.length, BLOCK_BYTES - this.used);
     this.block.set(bytes.subarray(0, head), this.used);
     this.used += head;
+    onProgress?.();
     if (this.used < BLOCK_BYTES) return;
 
     const previous = this.record.offset;
@@ -240,6 +243,7 @@ export class DirectSave {
     Object.assign(this.record, checkpoint);
     this.block.set(bytes.subarray(head), 0);
     this.used = bytes.length - head;
+    onProgress?.();
   }
 
   async finish(): Promise<string | undefined> {

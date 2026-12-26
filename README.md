@@ -1,6 +1,6 @@
 # AuraShare
 
-Peer-to-peer file and text sharing with a **Field Instrument** interface — precision network equipment, not a toy. A Cloudflare Worker mints a six-character code and relays the WebRTC handshake. File data travels directly between the two browsers when ICE can find a path, and through Cloudflare TURN when it cannot. File contents are never stored, and TURN only relays encrypted packets.
+Peer-to-peer file and text sharing with a **Field Instrument** interface — precision network equipment, not a toy. A Cloudflare Worker mints a six-character code and relays the WebRTC handshake. File data travels directly between the two browsers when ICE can find a path, and through Cloudflare TURN when it cannot. File contents are never stored by the server, and TURN only relays encrypted packets.
 
 ## Stack
 
@@ -68,11 +68,21 @@ What each part can see:
 
 | Limit | Value | Source |
 |---|---|---|
-| File size | 256 MiB per file | `MAX_FILE_SIZE` |
+| File size | 2 GiB per file with direct save; 256 MiB in memory | `MAX_DIRECT_FILE_SIZE`, `MAX_FILE_SIZE` |
 | Files per transfer | 32 | `MAX_FILES_PER_TRANSFER` |
 | Text | 1 MiB of UTF-8 | `MAX_TEXT_BYTES` |
 | Peers per room | 2 | `RoomDO` capacity check |
 | Room code | 6 characters, Crockford base32 | `shared/room-code.ts` |
+
+Direct save streams a received file to a location chosen in the receiver's
+browser, so it is not limited by the in-memory 256 MiB ceiling. Where
+IndexedDB and Web Locks are available, the receiver's browser also keeps one
+partial checkpoint (up to 2 GiB, expiring 24 hours after its last committed
+1 MiB block) so an interrupted save can resume. That checkpoint lives only on
+the receiver's device and is removed on a successful save or with **Discard
+partial**; the server never receives it. The full contract is in
+[`docs/api.md`](docs/api.md). The app also registers a service worker in the
+production build for an offline fallback page.
 
 ## Development
 

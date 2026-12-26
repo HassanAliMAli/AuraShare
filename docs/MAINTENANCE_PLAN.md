@@ -475,37 +475,45 @@ Node types, engine ranges and CI together when revisiting these holds.
 The older coverage plans above are historical. Coverage and backend thresholds
 are N/A after removal of the test suite; do not recreate them.
 
-## Audit gate exception — 2026-11-18
+## Audit gate exception — 2026-11-18 (resolved 2026-12-24)
 
-`npm audit --audit-level=high` now reports **11 high** advisories. All of them
-are the same one: [GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf)
+Historical note: on 2026-11-18 `npm audit --audit-level=high` reported 11 high
+advisories, all [GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf)
 (CVE-2026-112366) in `picomatch@4.0.7`, reached through `vite@8.3.8`,
-`tinyglobby@0.2.17`, `fdir@6.5.0` and `typescript-eslint@8.72.2`.
+`tinyglobby@0.2.17`, `fdir@6.5.0` and `typescript-eslint@8.72.2`. CI carried a
+tracked exception then: production dependencies blocked, the full-tree audit
+ran as advisory on push/PR and blocking only on the weekly schedule.
 
-- `picomatch@4.0.7` is the latest release; no patched version exists.
-- `npm audit` proposes downgrades (Vite 6.2.7, typescript-eslint 8.47.0).
-  Those are regressions and must not be applied.
-- `npm audit --omit=dev --audit-level=high` reports **zero** vulnerabilities.
-  The advisory is in build tooling, not in anything the Worker or the browser
-  bundle ships.
+That exception is **removed**; see the resolved entry below.
 
-The CI gate therefore blocks on production dependencies and reports the full
-tree without blocking on push and pull requests:
+## Audit gate resolved — 2026-12-24
 
-```yaml
-- run: npm audit --omit=dev --audit-level=high   # blocking
-- run: npm audit --audit-level=high              # advisory on push/PR
-  continue-on-error: ${{ github.event_name != 'schedule' }}
-```
+`npm audit --audit-level=high` now reports **0 vulnerabilities**, and
+`npm audit --omit=dev --audit-level=high` reports **0**. The full-tree audit is
+blocking again on both push/PR and the weekly schedule; the `continue-on-error`
+and the stale picomatch comment are gone from `.github/workflows/ci.yml`.
 
-This is a tracked exception, not a removed check: the full audit still runs and
-its output stays in the job log. The weekly scheduled run (Mondays, 06:00 UTC)
-does **not** tolerate the failure, so an unfixed advisory raises a red run
-instead of passing quietly. **Remove the exception — make the full audit
-blocking again — as soon as `picomatch > 4.0.7` is released.** Re-check this
-entry at each dependency review; if `vite` or `typescript-eslint` starts
-depending on a patched `picomatch`, the second step will pass and the exception
-can be deleted.
+The fix was a lockfile-only `npm audit fix` (no `--force`, no `package.json`
+change, no override added). Direct and transitive changes in
+`package-lock.json`:
+
+| Package | From | To |
+|---|---|---|
+| `wrangler` (dev) | 4.162.0 | 4.177.0 |
+| `miniflare` (dev) | 5.20261113.0-beta | 5.20261217.1 |
+| `workerd` (dev) | 1.20261113.1 | 1.20261217.1 |
+| `ws` (dev) | 8.21.0 | 8.23.1 |
+| `cross-spawn` (dev, eslint) | 7.0.6 | 7.1.2 |
+| `minimatch` (dev, eslint / typescript-eslint) | 11.0.8 | 11.0.22 |
+| `undici` (dev) | 7.30.2 | 8.13.1 |
+| `@cloudflare/workers-types` (dev) | 5.20261115.1 | 5.20261217.1 |
+
+7 packages added, 1 removed (22 lock entries changed). `picomatch@4.0.7` is
+still installed through Vite's toolchain but is no longer reported by the
+audit. Because the bumped packages are all dev-only, the Worker bundle and the
+browser bundle are unaffected; the gates `npm run lint`, `npm run typecheck`,
+`npm run build`, `npm audit --audit-level=high` and
+`npm audit --omit=dev --audit-level=high` are the verification.
 
 The workflow pins `actions/checkout` and `actions/setup-node` to commit SHAs
 with `permissions: contents: read`. Bump the SHA and its version comment

@@ -111,15 +111,18 @@ join a session. The query is removed from the address bar with
 
 ## Data-channel v2
 
-Both sides first exchange `{"v":2,"kind":"hello","maxChunk":65536,"resume":true,"direct":true,"receiveDirect":true}`. `maxChunk`
+Both sides first exchange `{"v":2,"kind":"hello","maxChunk":65536,"resume":true,"direct":true,"receiveDirect":true,"progress":true}`. `maxChunk`
 is the largest binary payload the sender accepts; a peer that omits it is an
 older client and the session stays at the legacy 16 KiB payload. A 10-second
 version handshake deadline prevents old peers from waiting indefinitely.
 Control frames must fit the negotiated SCTP message size and the local 64 KiB
 frame ceiling. `direct` advertises protocol support. `receiveDirect` additionally
-requires a secure context, the save picker, and writable file handles. Missing
-flags are false. Both peers must advertise `direct`, and the receiver must
-advertise `receiveDirect`, before using a direct-only size or frame.
+requires a secure context, the save picker, and writable file handles. `progress`
+advertises that the peer understands progress frames. Missing flags are false.
+Both peers must advertise `direct`, and the receiver must advertise
+`receiveDirect`, before using a direct-only size or frame. Progress frames are
+sent only to a peer that advertised `progress`, so an older peer never receives
+a message it does not know.
 
 - `descriptors`: at most 32 files, sequential indices, sanitized names, at most
   256 MiB for memory receive and 2 GiB with negotiated direct save. Receiver
@@ -158,6 +161,14 @@ advertise `receiveDirect`, before using a direct-only size or frame.
 - `ack`: same `id`. Sender completion requires this acknowledgement. For
   memory and text it confirms verified receipt. For direct mode it additionally
   confirms the destination stream closed successfully after verification.
+- `progress`: same `id`, no payload. Negotiated by `hello.progress` on both
+  sides. Sent at most once every 30 seconds during a long local phase that
+  produces no data frames — the sender's whole-file scan and the receiver's
+  direct writes and checkpoint commits. It refreshes only the 120-second
+  preparation/inactivity deadline; it never extends the 30-second memory
+  response deadline or the fixed 10-minute direct completion deadline, and is
+  ignored otherwise. A peer that did not advertise `progress` never receives
+  one.
 - `failed` / `cancel`: same `id` and bounded reason. Old-attempt data is ignored.
 
 Text is UTF-8 encoded once and capped at 1 MiB. The editor shows a byte counter,
@@ -187,9 +198,14 @@ timing or browser download internals, and it does not indicate when a save to
 disk completes.
 
 Memory requests and ACKs have a 30-second deadline. Direct request
-preparation and completion ACKs have a 120-second deadline. The transfer
-inactivity deadline is 120 seconds and is refreshed by progress independently
-of room heartbeats. Same-session memory retry can keep an in-memory prefix.
+preparation has a 120-second deadline, refreshed by negotiated `progress`
+frames while the sender scans the file for its whole-file fingerprint. Direct
+completion ACKs have a fixed 10-minute deadline; the receiver commits the
+destination without a local timer and then sends `ack` or `failed`. The
+transfer inactivity deadline is 120 seconds and is refreshed by chunk progress
+and by negotiated `progress` frames, independently of room heartbeats. A peer
+that did not advertise `progress` cannot refresh these deadlines and gets the
+fixed ones above. Same-session memory retry can keep an in-memory prefix.
 Skip, closing the session, or invalid data discard that memory. A text sender
 gets delivery status and a retry action on recoverable failure.
 

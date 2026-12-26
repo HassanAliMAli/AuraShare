@@ -21,9 +21,14 @@ function picker(): Picker | undefined {
   return (window as Window & { showSaveFilePicker?: Picker }).showSaveFilePicker;
 }
 
+/** Some browsers expose the picker without the handle interface, or neither. */
+function hasFileHandle(): boolean {
+  const handle = (globalThis as { FileSystemFileHandle?: { prototype?: { createWritable?: unknown } } }).FileSystemFileHandle;
+  return typeof handle?.prototype?.createWritable === 'function';
+}
+
 export function supportsDirectSave(): boolean {
-  return window.isSecureContext && typeof picker() === 'function' &&
-    typeof globalThis.FileSystemFileHandle?.prototype.createWritable === 'function';
+  return window.isSecureContext && typeof picker() === 'function' && hasFileHandle();
 }
 
 export function matchesPartial(partial: PartialFile, file: FileDescriptor): boolean {
@@ -83,12 +88,17 @@ export function validPrefix(offset: unknown, digest: unknown): offset is number 
     offset <= MAX_DIRECT_FILE_SIZE && offset % BLOCK_BYTES === 0 && isDigest(digest);
 }
 
+const toError = (reason: unknown): Error =>
+  reason instanceof Error
+    ? reason
+    : new Error(typeof reason === 'string' && reason ? reason : 'The local checkpoint store failed.');
+
 function openStore(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open('aurashare-receive', 1);
     request.onupgradeneeded = () => request.result.createObjectStore(STORE);
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onerror = () => reject(toError(request.error));
   });
 }
 
@@ -97,7 +107,7 @@ function transact<T>(db: IDBDatabase, mode: IDBTransactionMode, run: (store: IDB
     const transaction = db.transaction(STORE, mode, mode === 'readwrite' ? { durability: 'strict' } : undefined);
     const request = run(transaction.objectStore(STORE));
     transaction.oncomplete = () => resolve(request.result);
-    transaction.onabort = () => reject(request.error ?? transaction.error);
+    transaction.onabort = () => reject(toError(request.error ?? transaction.error));
   });
 }
 
@@ -105,15 +115,27 @@ function clearPartial(db: IDBDatabase): Promise<undefined> {
   return transact(db, 'readwrite', (store) => store.clear());
 }
 
+// IndexedDB is an external store: a record written by another version may be
+// any shape, so validate it before it is typed as a PartialFile.
+function isPartialFile(value: unknown): value is PartialFile {
+  if (typeof value !== 'object' || value === null) return false;
+  const record = value as Record<string, unknown>;
+  const file = record.file as Record<string, unknown> | null | undefined;
+  return typeof record.id === 'string' && /^[a-f0-9]{32}$/.test(record.id) &&
+    typeof file === 'object' && file !== null &&
+    typeof file.name === 'string' && typeof file.type === 'string' &&
+    typeof file.size === 'number' && Number.isSafeInteger(file.size) && file.size <= MAX_DIRECT_FILE_SIZE &&
+    validPrefix(record.offset, record.digest) &&
+    record.offset <= file.size &&
+    isDigest(record.fingerprint) &&
+    typeof record.crc === 'number' && Number.isInteger(record.crc) && record.crc >= 0 && record.crc <= 0xffffffff &&
+    typeof record.expires === 'number' && Number.isFinite(record.expires) && record.expires > Date.now();
+}
+
 async function readPartial(db: IDBDatabase): Promise<PartialFile | null> {
-  const record: PartialFile | undefined = await transact(db, 'readonly', (store) => store.get('metadata'));
+  const record: unknown = await transact(db, 'readonly', (store) => store.get('metadata'));
   if (record === undefined) return null;
-  if (!record || !validPrefix(record.offset, record.digest) || !isDigest(record.fingerprint) || !record.file ||
-      !Number.isSafeInteger(record.file.size) || record.file.size < record.offset ||
-      record.file.size > MAX_DIRECT_FILE_SIZE || typeof record.file.name !== 'string' ||
-      typeof record.file.type !== 'string' || !/^[a-f0-9]{32}$/.test(record.id) ||
-      !Number.isInteger(record.crc) || record.crc < 0 || record.crc > 0xffffffff ||
-      !Number.isFinite(record.expires) || record.expires <= Date.now()) {
+  if (!isPartialFile(record)) {
     await clearPartial(db);
     return null;
   }
@@ -196,10 +218,10 @@ export class DirectSave {
             resolve(save);
           })().catch(async (error: unknown) => {
             await save.abort();
-            reject(error);
+            reject(toError(error));
           });
         });
-      }).catch(reject);
+      }).catch((error: unknown) => reject(toError(error)));
     });
   }
 

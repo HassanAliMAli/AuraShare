@@ -7,7 +7,7 @@ import { staggerContainer, staggerItem } from '../../../lib/motion';
 
 /** FAQ accordion — single-open, keyboard accessible, grid-rows reveal. */
 export function FAQSection() {
-  const [openId, setOpenId] = useState<string | null>(FAQS[0]?.id ?? null);
+  const [openId, setOpenId] = useState<string | null>(FAQS[0].id);
 
   const handleToggle = (id: string) => {
     setOpenId((current) => (current === id ? null : id));

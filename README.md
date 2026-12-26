@@ -24,9 +24,10 @@ Peer-to-peer file and text sharing with a **Field Instrument** interface — pre
            the landing-page bundle)
 ```
 
-Routing uses a tiny zero-dependency pushState/popstate router in
-`frontend/src/lib/router.ts` (no react-router). Deep links already work because the
-Worker serves the SPA with `not_found_handling = "single-page-application"`.
+Routing uses a tiny zero-dependency popstate router in
+`frontend/src/lib/router.ts` (no react-router). Navigation is plain anchors, so
+history stays the browser's; deep links work because the Worker serves the SPA
+with `not_found_handling = "single-page-application"`.
 
 ### Repository layout
 

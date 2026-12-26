@@ -37,7 +37,7 @@ export type Result<T, E = ValidationError> =
   | { success: false; error: E };
 
 /** Validate a single file against size + MIME rules. */
-export function validateFile(file: File): Result<File, ValidationError> {
+export function validateFile(file: File): Result<File> {
   if (!file.name || file.name.length > 255 || file.type.length > 255) {
     return { success: false, error: { code: 'invalid_metadata', message: 'File name or type exceeds the 255-character limit' } };
   }

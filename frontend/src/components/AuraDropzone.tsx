@@ -38,7 +38,7 @@ export function AuraDropzone({ onFileDrop, className }: AuraDropzoneProps) {
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragOver(false);
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+    if (e.dataTransfer.files.length > 0) {
       handleFiles(e.dataTransfer.files);
     }
   };

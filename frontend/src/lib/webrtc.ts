@@ -266,8 +266,19 @@ export class P2PManager {
   }
   private attachChannel(dc: RTCDataChannel): void {
     const alive = () => !this.closed && this.dc === dc;
+    // Hand the session only the callbacks it declares — not connection and
+    // signaling events (onError, onConnected, onDisconnected, onRoomEnded).
     this.transfer = new TransferSession(dc, {
-      ...this.events,
+      onProgress: this.events.onProgress,
+      onDirectSaved: this.events.onDirectSaved,
+      onDirectSettled: this.events.onDirectSettled,
+      onDirectAvailability: this.events.onDirectAvailability,
+      onFileComplete: this.events.onFileComplete,
+      onFileAcknowledged: this.events.onFileAcknowledged,
+      onFileDescriptorsReceived: this.events.onFileDescriptorsReceived,
+      onTextReceived: this.events.onTextReceived,
+      onTextAcknowledged: this.events.onTextAcknowledged,
+      onTransferFailed: this.events.onTransferFailed,
       onReady: () => {
         if (!alive()) return;
         this.connected = true;

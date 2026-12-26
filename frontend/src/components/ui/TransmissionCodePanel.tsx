@@ -56,6 +56,10 @@ export function TransmissionCodePanel({
     }
   };
 
+  const onCopyClick = () => {
+    void copyCode();
+  };
+
   const remaining = expiresAt === null ? null : Math.max(0, expiresAt - now);
 
   return <Panel className="p-6">
@@ -66,7 +70,7 @@ export function TransmissionCodePanel({
         {!sample && code && (
           <button
             type="button"
-            onClick={copyCode}
+            onClick={onCopyClick}
             className="inline-flex min-h-6 items-center gap-1.5 font-mono text-xs text-text-2 transition-colors hover:text-accent"
             aria-label="Copy transmission code"
           >

@@ -16,7 +16,7 @@ export function AuraTextarea({ onTextShare, className }: AuraTextareaProps) {
   const bytes = useMemo(() => new TextEncoder().encode(text).byteLength, [text]);
   const tooLarge = bytes > MAX_TEXT_BYTES;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
     if (text.trim() && !tooLarge) {
       onTextShare(text);

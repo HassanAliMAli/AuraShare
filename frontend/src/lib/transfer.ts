@@ -162,11 +162,9 @@ export class TransferSession {
         this.events.onDirectAvailability?.(this.receiveDirect && this.peerDirect);
         this.peerResume = message.resume === true;
         if (!this.started) this.start();
-        if (!this.ready) {
-          this.ready = true;
-          if (this.handshakeTimer !== null) clearTimeout(this.handshakeTimer);
-          this.handshakeTimer = null; this.events.onReady?.();
-        }
+        this.ready = true;
+        if (this.handshakeTimer !== null) clearTimeout(this.handshakeTimer);
+        this.handshakeTimer = null; this.events.onReady?.();
         return;
       }
       if (!this.ready) { this.fatal('Transfer started before version negotiation'); return; }

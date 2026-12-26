@@ -518,3 +518,36 @@ browser bundle are unaffected; the gates `npm run lint`, `npm run typecheck`,
 The workflow pins `actions/checkout` and `actions/setup-node` to commit SHAs
 with `permissions: contents: read`. Bump the SHA and its version comment
 together; do not replace a pin with a moving tag.
+
+## Quality pass — 2026-12-26
+
+`eslint.config.js` now uses the full `recommendedTypeChecked` preset on both
+runtimes, plus `no-deprecated`, `no-unnecessary-condition` and
+`switch-exhaustiveness-check` as errors. Enabling it surfaced 16 existing
+findings, all fixed in the same change:
+
+- `no-misused-promises`: the two clipboard click handlers
+  (`SuccessView.tsx`, `TransmissionCodePanel.tsx`) now wrap the async call in a
+  void-returning click handler.
+- `no-deprecated`: `staggerChildren` in `motion.ts` is now
+  `delayChildren: stagger(0.05, { startDelay: 0.05 })` (same timings), and
+  `React.FormEvent` in `AuraTextarea.tsx` is now `React.MouseEvent`.
+- `prefer-promise-reject-errors`: `direct-save.ts` rejects with `Error`
+  objects via a small `toError` helper, so callers always receive an `Error`.
+- `no-unnecessary-condition`: removed always-true/redundant guards in
+  `AuraDropzone.tsx`, `FAQSection.tsx`, `router.ts`, `transfer.ts`,
+  `direct-save.ts` (`supportsDirectSave` keeps an explicit runtime check so
+  browsers without `FileSystemFileHandle` are still safe).
+- `no-unsafe-assignment`: `readPartial` now passes the IndexedDB record
+  through an `isPartialFile` type guard instead of typing an `any` as
+  `PartialFile`.
+
+Also removed dead code: the unused `navigate()` export from `router.ts`, and
+the unused `@` path alias from `vite.config.ts` and `tsconfig.app.json`.
+`webrtc.ts` now hands `TransferSession` its declared `TransferEvents`
+individually instead of spreading every P2P event (m4). `validateFile` uses
+the default `Result` type argument.
+
+Gates: `npm run lint`, `npm run typecheck`, `npm run build`,
+`npm audit --audit-level=high` and `npm audit --omit=dev --audit-level=high`
+all pass. No test suite was added or run (project rule).

@@ -9,7 +9,7 @@
  *    so individual components do not need to branch on it.
  */
 
-import type { Transition } from 'motion/react';
+import { stagger, type Transition } from 'motion/react';
 
 import tokenCss from '../styles/tokens.css?raw';
 
@@ -96,7 +96,9 @@ export const sectionRevealVariants = {
 export const staggerContainer: { hidden: Record<string, never>; visible: { transition: Transition } } = {
   hidden: {},
   visible: {
-    transition: { staggerChildren: 0.05, delayChildren: 0.05 },
+    // Same timing as the old `staggerChildren: 0.05, delayChildren: 0.05`:
+    // the first row waits 0.05s and each next row adds another 0.05s.
+    transition: { delayChildren: stagger(0.05, { startDelay: 0.05 }) },
   },
 };
 

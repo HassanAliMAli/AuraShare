@@ -14,11 +14,6 @@ export default defineConfig({
     react(),
     tailwindcss(),
   ],
-  resolve: {
-    alias: {
-      "@": path.resolve(root, './src'),
-    },
-  },
   build: {
     target: 'es2022',
     // Relative to `root` (frontend/), so the bundle lands in <repo>/dist.

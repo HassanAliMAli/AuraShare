@@ -16,6 +16,10 @@ export function SuccessView() {
     setCopyFailed(!copied);
   };
 
+  const onCopyClick = () => {
+    void copyReceivedText();
+  };
+
   return (
     <motion.div
       variants={viewVariants}
@@ -37,7 +41,7 @@ export function SuccessView() {
             <Button
               variant="secondary"
               size="sm"
-              onClick={copyReceivedText}
+              onClick={onCopyClick}
               aria-label="Copy received text to clipboard"
             >
               <Copy className="h-3.5 w-3.5" aria-hidden="true" />

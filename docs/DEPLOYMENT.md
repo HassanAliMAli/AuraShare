@@ -145,9 +145,9 @@ Two things are deliberately **not** allowed:
 
 HSTS is configured on the **zone**, not by this policy, and the edge value
 wins over `_headers`. The live edge currently sends
-`max-age=15552000; includeSubDomains`; the repository mirrors that value so
-the two cannot drift. `preload` is not live and is not claimed: it requires a
-one-year `max-age` and an explicit submission.
+`max-age=31536000; includeSubDomains`; the repository mirrors that value so
+the two cannot drift. `preload` is not live and is not claimed: it requires an
+explicit submission.
 
 There is no test guarding any of this. After a deploy, inspect the live headers:
 
